@@ -11,6 +11,7 @@ const {
   DEFAULT_SCENE_MODEL,
   DEFAULT_AUDIO_MODEL,
   API_ENDPOINT_URL,
+  TTS_PROVIDER,
   TTS_API_ENDPOINT_URL,
   STT_API_ENDPOINT_URL,
   DEFAULT_TTS_MODEL,
@@ -46,7 +47,7 @@ function serveStatic(req, res, pathname) {
       const ext = path.extname(filePath).toLowerCase();
       res.writeHead(200, {
         'Content-Type': MIME[ext] || 'application/octet-stream',
-        'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=3600'
+        'Cache-Control': ['.html', '.css', '.js'].includes(ext) ? 'no-store' : 'public, max-age=3600'
       });
       res.end(data);
     });
@@ -122,6 +123,6 @@ server.listen(PORT, HOST, () => {
   }
   console.log(`Tasks: ${tasks.length}; scene model: ${DEFAULT_SCENE_MODEL}; audio model: ${DEFAULT_AUDIO_MODEL}`);
   console.log(`LLM API endpoint: ${API_ENDPOINT_URL}`);
-  console.log(`TTS endpoint: ${TTS_API_ENDPOINT_URL}; model: ${DEFAULT_TTS_MODEL}; voice: ${DEFAULT_TTS_VOICE}`);
+  console.log(`TTS provider: ${TTS_PROVIDER}; endpoint: ${TTS_API_ENDPOINT_URL}; model: ${DEFAULT_TTS_MODEL}; voice: ${DEFAULT_TTS_VOICE}`);
   console.log(`STT endpoint: ${STT_API_ENDPOINT_URL}; model: ${DEFAULT_STT_MODEL}`);
 });

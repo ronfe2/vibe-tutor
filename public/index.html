@@ -3,143 +3,155 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#111827" />
+  <meta name="theme-color" content="#080b12" />
   <title>10秒英语口语生存训练</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=8" />
 </head>
 <body>
   <div class="app-shell">
-    <header class="hero">
-      <div>
-        <p class="eyebrow">Scenario Sprint · Mobile H5</p>
-        <h1>10秒英语口语生存训练</h1>
-        <p class="subtitle">先看场景设定，点击开始任务后揭晓 10 秒任务，再 3 秒准备、10 秒录音。</p>
-      </div>
-      <div class="status-pill" id="keyStatus">检查配置中…</div>
+    <header class="topbar" id="topbar">
+      <div></div>
+      <button class="icon-btn" id="settingsBtn" type="button" aria-label="训练设置">⚙</button>
     </header>
 
-    <main>
-      <section class="card setup-card" id="setupPanel">
-        <div class="section-title">
-          <span>① 训练设置</span>
-          <span class="tiny" id="taskCountText"></span>
+    <main class="stage">
+      <section class="stage-panel launcher-panel" id="setupPanel" aria-label="开始训练">
+        <button class="survival-btn" id="primeMicBtn" type="button">
+          <span>抽取生存场景</span>
+          <small>点下去，就开始。</small>
+        </button>
+
+        <!-- 保留给旧逻辑/快捷键使用；视觉上不出现第二个借口按钮。 -->
+        <button class="hidden" id="startRoundBtn" type="button" disabled>开始本轮</button>
+        <p class="hidden" id="micHint"></p>
+      </section>
+
+      <section class="stage-panel scene-panel hidden" id="scenePanel" aria-label="准备阶段">
+        <div class="scene-meta">
+          <div class="scene-tags" id="sceneTags"></div>
+          <div class="tiny" id="sceneModel"></div>
         </div>
 
-        <div class="grid-2">
-          <label class="field-label">抽题方式
-            <select id="drawModeSelect" class="select small-select">
-              <option value="all">自由随机 · 全部任务</option>
-            </select>
-          </label>
-          <label class="field-label">难度
-            <select id="difficultySelect" class="select small-select">
-              <option value="easy">Easy · 友好</option>
-              <option value="normal" selected>Normal · 轻压力</option>
-              <option value="hard">Hard · 高压</option>
-            </select>
-          </label>
+        <div class="mission-card setup-only">
+          <p class="kicker">你被丢进这个场景</p>
+          <p id="sceneSetup" class="setup-line"></p>
         </div>
 
-        <label class="field-label" id="taskSelectLabel" for="taskSelect">任务列表（选择“指定任务”时使用）</label>
-        <select id="taskSelect" class="select" disabled>
-          <option value="">先把抽题方式改为“指定任务”</option>
-        </select>
+        <div class="npc-line hidden" id="npcLineBlock">
+          <p class="kicker">对方刚刚说</p>
+          <p id="npcLineText"></p>
+        </div>
 
-        <div class="task-preview">
-          <h3>开始前不会展示题目</h3>
-          <p>随机或 Unit 模式下，点击“开始本轮”后才会抽题并生成场景；先看场景设定，准备好后点击“开始任务”才揭晓任务并开始倒计时。</p>
-          <div class="chips">
-            <span class="chip">无 Reference</span>
-            <span class="chip">无 Diff</span>
-            <span class="chip">只给一个升级点</span>
+        <div class="mission-card core-mission hidden">
+          <p class="kicker">现在开口</p>
+          <h1 id="sceneMission"></h1>
+        </div>
+
+        <div class="pocket hidden" id="pocketPhrases"></div>
+        <button class="primary-btn reveal-btn" id="revealMissionBtn" type="button">开始任务</button>
+      </section>
+
+      <section class="stage-panel recorder-panel hidden" id="recorderPanel" aria-label="录音阶段">
+        <div class="record-context">
+          <div class="scene-tags dim" id="sceneTagsMini"></div>
+          <p id="missionMini"></p>
+        </div>
+
+        <div class="recorder-center">
+          <div class="timer-wrap">
+            <div class="timer-ring" id="timerRing">
+              <span id="timerText">3</span>
+            </div>
+            <p class="timer-caption" id="timerCaption">准备中。</p>
+          </div>
+          <canvas id="waveCanvas" width="640" height="120" aria-label="音量波形"></canvas>
+          <div class="row-actions center">
+            <button class="stop-btn hidden" id="stopBtn" type="button">提前停止</button>
+            <button class="ghost-btn hidden" id="retryBtn" type="button">重录</button>
           </div>
         </div>
-
-        <button class="primary-btn" id="primeMicBtn" type="button">授权麦克风</button>
-        <button class="primary-btn secondary" id="startRoundBtn" type="button" disabled>开始本轮</button>
-        <p class="hint" id="micHint">手机浏览器需要先点“授权麦克风”。iOS/Android 均使用 WAV 录音，最长 10 秒。</p>
       </section>
 
-      <section class="card scene-card hidden" id="scenePanel">
-        <div class="section-title">
-          <span>② 微场景</span>
-          <span class="tiny" id="sceneModel"></span>
-        </div>
-        <div class="scene-block">
-          <p class="label">🎬 场景设定</p>
-          <p id="sceneSetup"></p>
-        </div>
-        <div class="scene-block mission">
-          <p class="label">🎯 你的 10 秒任务</p>
-          <p id="sceneMission"></p>
-        </div>
-        <div class="pocket" id="pocketPhrases"></div>
-        <button class="primary-btn secondary" id="revealMissionBtn" type="button">开始任务</button>
-      </section>
-
-      <section class="card recorder-card hidden" id="recorderPanel">
-        <div class="timer-wrap">
-          <div class="timer-ring" id="timerRing">
-            <span id="timerText">3</span>
-          </div>
-          <p class="timer-caption" id="timerCaption">准备中：把第一个安全岛语块放到嘴边。</p>
-        </div>
-        <canvas id="waveCanvas" width="640" height="120" aria-label="音量波形"></canvas>
-        <div class="row-actions center">
-          <button class="stop-btn hidden" id="stopBtn" type="button">提前停止</button>
-          <button class="ghost-btn hidden" id="retryBtn" type="button">重录</button>
-        </div>
-      </section>
-
-      <section class="card playback-card hidden" id="playbackPanel">
-        <div class="section-title"><span>③ 提交评估</span></div>
+      <section class="stage-panel playback-card hidden" id="playbackPanel" aria-label="提交评估">
         <audio id="audioPlayback" controls></audio>
-        <label class="field-label" for="transcriptHint">可选：手动转录/补充提示（模型听不清时有用）</label>
-        <textarea id="transcriptHint" class="textarea" rows="3" placeholder="例如：Well, I’m not entirely sure, but ..."></textarea>
+        <textarea id="transcriptHint" class="textarea" rows="3" placeholder="可选：手动转录/补充提示"></textarea>
         <button class="primary-btn" id="evaluateBtn" type="button">让 AI 听录音并反馈</button>
-        <p class="hint">反馈只包含 Goal Check、Fluency Check、The ONE Upgrade 和肌肉记忆建议。</p>
       </section>
 
-      <section class="card feedback-card hidden" id="feedbackPanel">
-        <div class="section-title">
-          <span>④ 反馈</span>
-          <button class="ghost-btn" id="nextRoundBtn" type="button">下一轮</button>
-        </div>
-        <div class="score-line">
-          <div class="score" id="scoreText">--</div>
-          <div>
-            <p class="label">AI 转写</p>
-            <p class="transcript" id="transcriptText"></p>
+      <section class="stage-panel feedback-panel hidden" id="feedbackPanel" aria-label="反馈阶段">
+        <div class="upgrade-hero">
+          <p class="kicker">唯一的升级</p>
+          <h1 id="upgradeReplacement"></h1>
+          <p class="upgrade-drill" id="upgradeDrill"></p>
+          <small id="upgradeOriginal"></small>
+
+          <div class="practice-actions">
+            <button class="ghost-btn speak-btn" id="playUpgradeBtn" type="button">▶ AI 标准发音</button>
+            <button class="primary-btn follow-btn" id="repeatUpgradeBtn" type="button">跟读 1/3</button>
           </div>
+          <p class="practice-status" id="practiceStatus">跟读通过 3 次后，开启下一轮。</p>
         </div>
-        <div class="feedback-grid">
+
+        <details class="aux-feedback">
+          <summary>过程分析</summary>
+          <div class="score-line">
+            <div class="score" id="scoreText">--</div>
+            <div>
+              <p class="label">AI 转写</p>
+              <p class="transcript" id="transcriptText"></p>
+            </div>
+          </div>
           <article>
-            <p class="label">✅ 目标校验</p>
+            <p class="label">目标校验</p>
             <h3 id="goalCheck"></h3>
             <p id="goalReason"></p>
           </article>
           <article>
-            <p class="label">🌊 流畅度体检</p>
+            <p class="label">流畅度体检</p>
             <p id="fluencyCheck"></p>
           </article>
-          <article class="upgrade">
-            <p class="label">💎 唯一的升级</p>
-            <p><strong id="upgradeReplacement"></strong></p>
-            <p id="upgradeDrill"></p>
-            <small id="upgradeOriginal"></small>
-          </article>
           <article>
-            <p class="label">🧠 大师的肌肉记忆</p>
+            <p class="label">肌肉记忆</p>
             <p id="habitWhisper"></p>
           </article>
-        </div>
+        </details>
+
+        <button class="next-btn" id="nextRoundBtn" type="button" disabled>完成跟读后解锁下一轮</button>
       </section>
     </main>
+
+    <aside class="settings-drawer hidden" id="settingsPanel" aria-label="训练设置">
+      <div class="settings-card">
+        <div class="settings-head">
+          <strong>设置</strong>
+          <button class="icon-btn" id="closeSettingsBtn" type="button" aria-label="关闭设置">×</button>
+        </div>
+        <div class="status-pill" id="keyStatus">检查配置中…</div>
+        <div class="tiny" id="taskCountText"></div>
+
+        <label class="field-label">抽题方式
+          <select id="drawModeSelect" class="select small-select">
+            <option value="all">自由随机 · 全部任务</option>
+          </select>
+        </label>
+        <label class="field-label">难度
+          <select id="difficultySelect" class="select small-select">
+            <option value="easy">Easy · 友好</option>
+            <option value="normal" selected>Normal · 轻压力</option>
+            <option value="hard">Hard · 高压</option>
+          </select>
+        </label>
+        <label class="field-label" id="taskSelectLabel" for="taskSelect">任务列表</label>
+        <select id="taskSelect" class="select" disabled>
+          <option value="">先把抽题方式改为“指定任务”</option>
+        </select>
+      </div>
+    </aside>
 
     <div class="toast hidden" id="toast"></div>
     <div class="loading hidden" id="loading"><div class="spinner"></div><p id="loadingText">处理中…</p></div>
   </div>
 
-  <script src="/app.js?v=5"></script>
+  <script src="./app.js?v=8"></script>
 </body>
 </html>

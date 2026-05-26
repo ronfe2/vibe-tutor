@@ -47,7 +47,21 @@ LLM_AUDIO_MODEL=google/gemini-2.5-flash
 
 `LLM_API_ENDPOINT_URL` 也可以只填 base url，例如 `https://xxx/v1` 或 `https://xxx`；程序会自动补成 `/chat/completions` 或 `/v1/chat/completions`。不填时默认使用 `https://openrouter.ai/api/v1/chat/completions`。
 
-题目朗读 TTS 默认会从聊天 endpoint 推导：
+题目朗读 TTS 推荐直接走火山引擎语音合成大模型（不再依赖灵芽中转）：
+
+```bash
+TTS_PROVIDER=volcengine
+VOLCENGINE_TTS_API_KEY=你的火山语音合成 API Key
+VOLCENGINE_TTS_RESOURCE_ID=seed-tts-2.0
+TTS_VOICE=zh_female_vv_uranus_bigtts
+TTS_RESPONSE_FORMAT=mp3
+# 可选
+TTS_SPEED=1.0
+TTS_VOLUME=1.0
+TTS_PITCH=1.0
+```
+
+如果仍想使用 OpenAI-compatible TTS，则设 `TTS_PROVIDER=openai`。此时默认会从聊天 endpoint 推导：
 
 ```text
 https://xxx/v1/chat/completions -> https://xxx/v1/audio/speech
@@ -56,7 +70,8 @@ https://xxx/v1/chat/completions -> https://xxx/v1/audio/speech
 也可以单独配置：
 
 ```bash
-TTS_API_ENDPOINT_URL=https://api.lingyaai.cn/v1/audio/speech
+TTS_PROVIDER=openai
+TTS_API_ENDPOINT_URL=https://api.example.com/v1/audio/speech
 TTS_API_KEY=sk-xxx
 TTS_MODEL=seed-tts-1.1
 TTS_VOICE=zh_female_vv_uranus_bigtts
@@ -144,10 +159,11 @@ LLM_API_ENDPOINT_URL=https://openrouter.ai/api/v1/chat/completions
 LLM_API_KEY=sk-xxx
 LLM_SCENE_MODEL=google/gemini-2.5-flash
 LLM_AUDIO_MODEL=google/gemini-2.5-flash
-TTS_API_ENDPOINT_URL=https://api.lingyaai.cn/v1/audio/speech
-TTS_API_KEY=sk-xxx
-TTS_MODEL=seed-tts-1.1
+TTS_PROVIDER=volcengine
+VOLCENGINE_TTS_API_KEY=your_api_key
+VOLCENGINE_TTS_RESOURCE_ID=seed-tts-2.0
 TTS_VOICE=zh_female_vv_uranus_bigtts
+TTS_RESPONSE_FORMAT=mp3
 STT_API_ENDPOINT_URL=https://api.lingyaai.cn/v1/audio/transcriptions
 STT_API_KEY=sk-xxx
 STT_MODEL=whisper-1

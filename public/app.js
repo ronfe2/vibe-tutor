@@ -12,10 +12,17 @@ const state = {
   sceneTtsUrl: '',
   countdownTimer: null,
   recordTimer: null,
-  recordingStartedAt: 0
+  recordingStartedAt: 0,
+  practiceCount: 0,
+  upgradeText: '',
+  listeningForPractice: false
 };
 
 const els = {
+  topbar: $('topbar'),
+  settingsBtn: $('settingsBtn'),
+  settingsPanel: $('settingsPanel'),
+  closeSettingsBtn: $('closeSettingsBtn'),
   keyStatus: $('keyStatus'),
   drawModeSelect: $('drawModeSelect'),
   taskSelect: $('taskSelect'),
@@ -26,8 +33,13 @@ const els = {
   startRoundBtn: $('startRoundBtn'),
   micHint: $('micHint'),
   scenePanel: $('scenePanel'),
+  sceneTags: $('sceneTags'),
+  sceneTagsMini: $('sceneTagsMini'),
   sceneSetup: $('sceneSetup'),
   sceneMission: $('sceneMission'),
+  missionMini: $('missionMini'),
+  npcLineBlock: $('npcLineBlock'),
+  npcLineText: $('npcLineText'),
   sceneModel: $('sceneModel'),
   pocketPhrases: $('pocketPhrases'),
   revealMissionBtn: $('revealMissionBtn'),
@@ -52,6 +64,9 @@ const els = {
   upgradeDrill: $('upgradeDrill'),
   upgradeOriginal: $('upgradeOriginal'),
   habitWhisper: $('habitWhisper'),
+  playUpgradeBtn: $('playUpgradeBtn'),
+  repeatUpgradeBtn: $('repeatUpgradeBtn'),
+  practiceStatus: $('practiceStatus'),
   nextRoundBtn: $('nextRoundBtn'),
   toast: $('toast'),
   loading: $('loading'),
@@ -68,6 +83,29 @@ function showToast(message, ms = 2800) {
 function setLoading(on, text = '处理中…') {
   els.loadingText.textContent = text;
   els.loading.classList.toggle('hidden', !on);
+}
+
+function showStage(stage) {
+  const panels = {
+    setup: els.primeMicBtn.closest('.stage-panel'),
+    scene: els.scenePanel,
+    recorder: els.recorderPanel,
+    playback: els.playbackPanel,
+    feedback: els.feedbackPanel
+  };
+  for (const [name, panel] of Object.entries(panels)) {
+    panel?.classList.toggle('hidden', name !== stage);
+  }
+  els.topbar?.classList.toggle('stage-locked', stage !== 'setup');
+  if (stage !== 'setup') closeSettings();
+}
+
+function openSettings() {
+  els.settingsPanel?.classList.remove('hidden');
+}
+
+function closeSettings() {
+  els.settingsPanel?.classList.add('hidden');
 }
 
 async function api(path, options = {}) {
@@ -148,24 +186,47 @@ function lastTaskKey() {
   return `sprint_last_task_${els.drawModeSelect.value}`;
 }
 
+function compactSceneTags(scene) {
+  const raw = String(scene?.setup || '')
+    .replace(/你正在和一个真实的人处理一件小事：?/g, '')
+    .replace(/重点不是完美.*$/g, '')
+    .split(/[，。；;,.、\n]/)
+    .map(s => s.trim())
+    .filter(Boolean);
+  const tags = [];
+  const push = (text) => {
+    const clean = String(text || '').replace(/\s+/g, ' ').trim();
+    if (clean && !tags.includes(clean)) tags.push(clean);
+  };
+  push(raw[0]);
+  push(scene?.taskTitle || state.currentTask?.title);
+  push(raw.find(s => /压力|尴尬|等|高峰|赶|几秒|快速|友好/.test(s)) || raw[1]);
+  return tags.filter(Boolean).slice(0, 3);
+}
+
+function renderTags(container, tags) {
+  if (!container) return;
+  container.innerHTML = tags.map(tag => `<span>${escapeHtml(tag)}</span>`).join('');
+}
+
 function renderScene(scene) {
-  els.scenePanel.classList.remove('hidden');
-  els.sceneSetup.textContent = scene.setup;
+  showStage('scene');
+  const tags = compactSceneTags(scene);
+  renderTags(els.sceneTags, tags);
+  renderTags(els.sceneTagsMini, tags);
+  els.sceneSetup.textContent = tags.join('｜') || scene.setup || '真实场景';
   els.sceneMission.textContent = scene.mission;
+  els.missionMini.textContent = scene.mission || '';
+  els.npcLineText.textContent = scene.npcLine || '';
+  els.npcLineBlock.classList.add('hidden');
   els.sceneModel.textContent = scene.generatedBy ? `by ${scene.generatedBy}` : '';
-  const phrases = (scene.pocketPhrases || []).slice(0, 2);
-  els.pocketPhrases.innerHTML = phrases.length
-    ? `<details class="hint-details">
-        <summary>💡 安全岛语块 / hints（需要时点开）</summary>
-        ${phrases.map((p, i) => `<div class="phrase"><span>Hint ${i + 1}</span>${escapeHtml(p)}</div>`).join('')}
-      </details>`
-    : '';
+  els.pocketPhrases.innerHTML = '';
   els.sceneMission.closest('.scene-block')?.classList.add('hidden');
+  els.sceneMission.closest('.mission-card')?.classList.add('hidden');
   els.pocketPhrases.classList.add('hidden');
   els.revealMissionBtn.classList.remove('hidden');
   els.revealMissionBtn.disabled = false;
   els.revealMissionBtn.textContent = '开始任务';
-  els.scenePanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 async function primeMic() {
@@ -183,10 +244,25 @@ async function primeMic() {
     els.startRoundBtn.disabled = false;
     els.micHint.textContent = '准备好了。点击“开始本轮”后先生成场景设定；再点“开始任务”揭晓任务、倒计时 3 秒并自动录音。';
     showToast('麦克风已就绪');
+    return true;
   } catch (error) {
     showToast(error.message, 4200);
+    return false;
   } finally {
     setLoading(false);
+  }
+}
+
+async function startEntryFlow() {
+  els.primeMicBtn.disabled = true;
+  try {
+    if (!state.recorder) {
+      const ok = await primeMic();
+      if (!ok) return;
+    }
+    await startRound();
+  } finally {
+    if (!state.currentScene) els.primeMicBtn.disabled = false;
   }
 }
 
@@ -214,22 +290,31 @@ async function startRound() {
     state.currentScene = data.scene;
     if (data.task?.id) localStorage.setItem(lastTaskKey(), data.task.id);
     if (data.warning) showToast(data.warning, 4200);
+    let setupAudio = null;
+    try {
+      setLoading(true, '生成场景设定朗读…');
+      setupAudio = await fetchSceneTts(buildSceneSetupTtsText(data.scene));
+    } catch (ttsError) {
+      showToast(`场景设定朗读失败，先展示文字：${ttsError.message}`, 4200);
+    }
     renderScene(data.scene);
     setLoading(false);
-    showToast('先看场景设定；准备好后点击“开始任务”。', 3200);
+    if (setupAudio) playPreparedTts(setupAudio, { failMessage: '场景设定朗读播放失败。' });
+    showToast(setupAudio ? '先听场景设定；准备好后点击“开始任务”。' : '先看场景设定；准备好后点击“开始任务”。', 3200);
   } catch (error) {
     setLoading(false);
+    showStage('setup');
+    els.primeMicBtn.disabled = false;
+    els.primeMicBtn.innerHTML = '<span>抽取生存场景</span><small>再试一次。</small>';
     showToast(error.message, 4200);
   }
 }
 
 async function revealMissionAndStart() {
   if (!state.currentScene || !state.recorder) return showToast('请先开始本轮并授权麦克风。');
-  els.sceneMission.closest('.scene-block')?.classList.remove('hidden');
-  els.pocketPhrases.classList.remove('hidden');
   els.revealMissionBtn.disabled = true;
-  els.revealMissionBtn.textContent = '任务已开始';
-  await playSceneThenCountdown(state.currentScene, { textScope: 'mission' });
+  els.revealMissionBtn.textContent = '准备对话…';
+  await playNpcLineThenRevealMission(state.currentScene);
 }
 
 function hideAfterSetup() {
@@ -237,13 +322,38 @@ function hideAfterSetup() {
   els.recorderPanel.classList.add('hidden');
   els.playbackPanel.classList.add('hidden');
   els.feedbackPanel.classList.add('hidden');
+  els.npcLineBlock?.classList.add('hidden');
   els.retryBtn.classList.add('hidden');
   els.stopBtn.classList.add('hidden');
   els.revealMissionBtn.classList.add('hidden');
   clearSceneTts();
   if (state.audioBlob && els.audioPlayback.src) URL.revokeObjectURL(els.audioPlayback.src);
   state.audioBlob = null;
+  state.practiceCount = 0;
+  state.upgradeText = '';
+  state.listeningForPractice = false;
+  if (els.nextRoundBtn) {
+    els.nextRoundBtn.disabled = true;
+    els.nextRoundBtn.textContent = '完成跟读后解锁下一轮';
+  }
+  if (els.practiceStatus) {
+    els.practiceStatus.textContent = '跟读通过 3 次后，开启下一轮。';
+    els.practiceStatus.className = 'practice-status';
+  }
+  if (els.repeatUpgradeBtn) {
+    els.repeatUpgradeBtn.disabled = false;
+    els.repeatUpgradeBtn.textContent = '跟读 1/3';
+  }
   els.transcriptHint.value = '';
+}
+
+function buildSceneSetupTtsText(scene) {
+  const setup = String(scene?.setup || '').trim();
+  return setup ? `场景设定：${setup}` : '';
+}
+
+function buildNpcLineTtsText(scene) {
+  return String(scene?.npcLine || '').trim();
 }
 
 function buildSceneTtsText(scene, textScope = 'all') {
@@ -290,6 +400,25 @@ function clearSceneTts() {
   state.sceneTtsUrl = '';
 }
 
+function playPreparedTts(audioBlob, { failMessage } = {}) {
+  clearSceneTts();
+  state.sceneTtsUrl = URL.createObjectURL(audioBlob);
+  state.sceneTtsAudio = new Audio(state.sceneTtsUrl);
+  const audio = state.sceneTtsAudio;
+  audio.onended = () => {
+    if (state.sceneTtsAudio === audio) clearSceneTts();
+  };
+  audio.onerror = () => {
+    if (failMessage) showToast(failMessage, 3200);
+    if (state.sceneTtsAudio === audio) clearSceneTts();
+  };
+  audio.play().catch(() => {
+    if (failMessage) showToast(failMessage, 3200);
+    if (state.sceneTtsAudio === audio) clearSceneTts();
+  });
+  return audio;
+}
+
 function waitForAudioEnded(audio) {
   return new Promise((resolve) => {
     let settled = false;
@@ -306,13 +435,51 @@ function waitForAudioEnded(audio) {
   });
 }
 
+function revealMissionForCountdown() {
+  els.sceneMission.closest('.scene-block')?.classList.remove('hidden');
+  els.sceneMission.closest('.mission-card')?.classList.remove('hidden');
+  els.pocketPhrases.classList.add('hidden');
+  els.revealMissionBtn.textContent = '任务已开始';
+  els.revealMissionBtn.disabled = true;
+}
+
+async function playNpcLineThenRevealMission(scene) {
+  clearSceneTts();
+  try {
+    setLoading(true, '生成对方上一句话朗读…');
+    const npcLine = buildNpcLineTtsText(scene);
+    if (!npcLine) throw new Error('本轮场景缺少 NPC 上一句话。');
+    const audioBlob = await fetchSceneTts(npcLine);
+    setLoading(false);
+
+    els.npcLineText.textContent = npcLine;
+    els.npcLineBlock.classList.remove('hidden');
+    state.sceneTtsUrl = URL.createObjectURL(audioBlob);
+    state.sceneTtsAudio = new Audio(state.sceneTtsUrl);
+    els.revealMissionBtn.textContent = '对方正在说话…';
+    const played = await waitForAudioEnded(state.sceneTtsAudio);
+    clearSceneTts();
+    if (!played) {
+      showToast('对方上一句话播放失败，直接揭晓任务。', 3200);
+      await new Promise(resolve => setTimeout(resolve, 600));
+    }
+  } catch (error) {
+    setLoading(false);
+    showToast(`对方上一句话朗读失败，直接揭晓任务：${error.message}`, 4200);
+    await new Promise(resolve => setTimeout(resolve, 800));
+  }
+
+  revealMissionForCountdown();
+  await new Promise(resolve => setTimeout(resolve, 850));
+  await runCountdownThenRecord();
+}
+
 async function playSceneThenCountdown(scene, { textScope = 'all' } = {}) {
-  els.recorderPanel.classList.remove('hidden');
+  showStage('recorder');
   els.stopBtn.classList.add('hidden');
   els.retryBtn.classList.add('hidden');
   setTimerProgress(0, '🔊');
   els.timerCaption.textContent = '正在生成题目朗读，听完后再开始 3 秒倒计时。';
-  els.recorderPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
   try {
     setLoading(true, '生成题目朗读…');
@@ -338,11 +505,10 @@ async function playSceneThenCountdown(scene, { textScope = 'all' } = {}) {
 }
 
 async function runCountdownThenRecord() {
-  els.recorderPanel.classList.remove('hidden');
+  showStage('recorder');
   els.stopBtn.classList.add('hidden');
   els.retryBtn.classList.add('hidden');
-  els.timerCaption.textContent = '准备中：把第一个安全岛语块放到嘴边。';
-  els.recorderPanel.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  els.timerCaption.textContent = '准备中。';
 
   let left = 3;
   setTimerProgress(0, String(left));
@@ -432,17 +598,156 @@ async function evaluateAudio() {
 }
 
 function renderFeedback(e) {
-  els.feedbackPanel.classList.remove('hidden');
+  showStage('feedback');
   els.scoreText.textContent = Number.isFinite(Number(e.score)) && Number(e.score) > 0 ? `${Math.round(e.score)}` : '--';
   els.transcriptText.textContent = e.transcript || '(无转写)';
   els.goalCheck.textContent = e.goalCheck || 'Needs work';
   els.goalReason.textContent = e.goalReason || '';
   els.fluencyCheck.textContent = e.fluencyCheck || '';
-  els.upgradeReplacement.textContent = e.oneUpgrade?.replacement || '';
+  state.upgradeText = (e.oneUpgrade?.replacement || '').trim();
+  els.upgradeReplacement.textContent = state.upgradeText || 'Say it shorter.';
   els.upgradeDrill.textContent = e.oneUpgrade?.drill || '';
   els.upgradeOriginal.textContent = e.oneUpgrade?.original ? `针对：${e.oneUpgrade.original}` : '';
   els.habitWhisper.textContent = e.habitWhisper || '';
-  els.feedbackPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  resetUpgradePractice();
+}
+
+function resetUpgradePractice() {
+  state.practiceCount = 0;
+  state.listeningForPractice = false;
+  els.nextRoundBtn.disabled = true;
+  els.nextRoundBtn.textContent = '完成跟读后解锁下一轮';
+  els.repeatUpgradeBtn.disabled = false;
+  els.repeatUpgradeBtn.textContent = '跟读 1/3';
+  els.practiceStatus.className = 'practice-status';
+  els.practiceStatus.textContent = '跟读通过 3 次后，开启下一轮。';
+}
+
+async function playUpgradePronunciation() {
+  const text = state.upgradeText || els.upgradeReplacement.textContent.trim();
+  if (!text) return showToast('还没有可播放的升级语块。');
+  try {
+    els.playUpgradeBtn.disabled = true;
+    els.playUpgradeBtn.textContent = '生成发音…';
+    const audioBlob = await fetchSceneTts(text);
+    els.playUpgradeBtn.textContent = '正在播放…';
+    const audio = playPreparedTts(audioBlob, { failMessage: '标准发音播放失败。' });
+    audio.onended = () => {
+      if (state.sceneTtsAudio === audio) clearSceneTts();
+      els.playUpgradeBtn.disabled = false;
+      els.playUpgradeBtn.textContent = '▶ AI 标准发音';
+    };
+    audio.onerror = () => {
+      if (state.sceneTtsAudio === audio) clearSceneTts();
+      els.playUpgradeBtn.disabled = false;
+      els.playUpgradeBtn.textContent = '▶ AI 标准发音';
+    };
+  } catch (error) {
+    els.playUpgradeBtn.disabled = false;
+    els.playUpgradeBtn.textContent = '▶ AI 标准发音';
+    showToast(`标准发音生成失败：${error.message}`, 3600);
+  }
+}
+
+function normalizeSpeechText(text) {
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9'\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isPracticePass(spoken, target) {
+  const s = normalizeSpeechText(spoken);
+  const t = normalizeSpeechText(target);
+  if (!s || !t) return false;
+  if (s.includes(t) || t.includes(s)) return true;
+  const targetWords = t.split(' ').filter(w => w.length > 1);
+  if (!targetWords.length) return false;
+  const spokenSet = new Set(s.split(' '));
+  const hit = targetWords.filter(w => spokenSet.has(w)).length;
+  return hit / targetWords.length >= 0.6;
+}
+
+function markPracticePass(source = 'recognized') {
+  state.practiceCount = Math.min(3, state.practiceCount + 1);
+  els.practiceStatus.className = 'practice-status';
+  els.practiceStatus.textContent = source === 'fallback'
+    ? `已完成 ${state.practiceCount}/3。当前浏览器不支持英文识别，按跟读完成计入。`
+    : `通过 ${state.practiceCount}/3。`;
+  if (state.practiceCount >= 3) {
+    els.repeatUpgradeBtn.textContent = '已完成 3/3';
+    els.repeatUpgradeBtn.disabled = true;
+    els.nextRoundBtn.disabled = false;
+    els.nextRoundBtn.textContent = '下一轮';
+  } else {
+    els.repeatUpgradeBtn.textContent = `跟读 ${state.practiceCount + 1}/3`;
+  }
+}
+
+async function repeatUpgradeOnce() {
+  if (state.listeningForPractice || state.practiceCount >= 3) return;
+  const target = state.upgradeText || els.upgradeReplacement.textContent.trim();
+  if (!target) return showToast('还没有可跟读的升级语块。');
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    state.listeningForPractice = true;
+    els.repeatUpgradeBtn.disabled = true;
+    els.repeatUpgradeBtn.textContent = '跟读中…';
+    els.practiceStatus.className = 'practice-status warn';
+    els.practiceStatus.textContent = '浏览器不支持英文识别。请大声跟读，1.5 秒后计入一次。';
+    await new Promise(resolve => setTimeout(resolve, 1500));
+    state.listeningForPractice = false;
+    els.repeatUpgradeBtn.disabled = false;
+    markPracticePass('fallback');
+    return;
+  }
+
+  const recognition = new SpeechRecognition();
+  recognition.lang = 'en-US';
+  recognition.interimResults = false;
+  recognition.maxAlternatives = 3;
+  recognition.continuous = false;
+  state.listeningForPractice = true;
+  els.repeatUpgradeBtn.disabled = true;
+  els.repeatUpgradeBtn.textContent = '听你跟读…';
+  els.practiceStatus.className = 'practice-status';
+  els.practiceStatus.textContent = '现在说出来。';
+
+  let settled = false;
+  const finish = (ok, message) => {
+    if (settled) return;
+    settled = true;
+    state.listeningForPractice = false;
+    els.repeatUpgradeBtn.disabled = false;
+    if (ok) {
+      markPracticePass('recognized');
+    } else {
+      els.practiceStatus.className = 'practice-status bad';
+      els.practiceStatus.textContent = message || '没听清，再来一遍。';
+      els.repeatUpgradeBtn.textContent = `重试 ${state.practiceCount + 1}/3`;
+    }
+  };
+
+  recognition.onresult = (event) => {
+    const alternatives = [...(event.results?.[0] || [])].map(item => item.transcript || '');
+    const best = alternatives.find(text => isPracticePass(text, target)) || alternatives[0] || '';
+    finish(isPracticePass(best, target), best ? `听到：“${best}”。再贴近一点。` : '没听清，再来一遍。');
+  };
+  recognition.onerror = () => finish(false, '识别失败。放慢一点，再来一遍。');
+  recognition.onend = () => {
+    if (!settled) finish(false, '没听到声音，再来一遍。');
+  };
+
+  try {
+    recognition.start();
+    setTimeout(() => {
+      try { recognition.stop(); } catch (_) {}
+    }, 4800);
+  } catch (_) {
+    finish(false, '识别启动失败。再点一次跟读。');
+  }
 }
 
 function blobToBase64(blob) {
@@ -590,6 +895,7 @@ function writeString(view, offset, string) {
 
 async function init() {
   try {
+    showStage('setup');
     const [config, tasksData] = await Promise.all([api('/api/config'), api('/api/tasks')]);
     state.config = config;
     state.tasks = tasksData.tasks || [];
@@ -607,13 +913,21 @@ async function init() {
 els.drawModeSelect.addEventListener('change', () => { updateTaskSelectState(); savePrefs(); });
 els.taskSelect.addEventListener('change', savePrefs);
 els.difficultySelect.addEventListener('change', savePrefs);
-els.primeMicBtn.addEventListener('click', primeMic);
+els.settingsBtn?.addEventListener('click', openSettings);
+els.closeSettingsBtn?.addEventListener('click', closeSettings);
+els.settingsPanel?.addEventListener('click', (event) => {
+  if (event.target === els.settingsPanel) closeSettings();
+});
+els.primeMicBtn.addEventListener('click', startEntryFlow);
 els.startRoundBtn.addEventListener('click', startRound);
 els.revealMissionBtn.addEventListener('click', revealMissionAndStart);
 els.stopBtn.addEventListener('click', stopRecording);
 els.retryBtn.addEventListener('click', runCountdownThenRecord);
 els.evaluateBtn.addEventListener('click', evaluateAudio);
+els.playUpgradeBtn.addEventListener('click', playUpgradePronunciation);
+els.repeatUpgradeBtn.addEventListener('click', repeatUpgradeOnce);
 els.nextRoundBtn.addEventListener('click', () => {
+  if (state.practiceCount < 3) return showToast('先完成 3 次跟读。');
   startRound();
 });
 
