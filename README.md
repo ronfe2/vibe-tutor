@@ -58,8 +58,8 @@ https://xxx/v1/chat/completions -> https://xxx/v1/audio/speech
 ```bash
 TTS_API_ENDPOINT_URL=https://api.lingyaai.cn/v1/audio/speech
 TTS_API_KEY=sk-xxx
-TTS_MODEL=tts-1
-TTS_VOICE=alloy
+TTS_MODEL=seed-tts-1.1
+TTS_VOICE=zh_female_vv_uranus_bigtts
 TTS_RESPONSE_FORMAT=mp3
 ```
 
@@ -146,8 +146,8 @@ LLM_SCENE_MODEL=google/gemini-2.5-flash
 LLM_AUDIO_MODEL=google/gemini-2.5-flash
 TTS_API_ENDPOINT_URL=https://api.lingyaai.cn/v1/audio/speech
 TTS_API_KEY=sk-xxx
-TTS_MODEL=tts-1
-TTS_VOICE=alloy
+TTS_MODEL=seed-tts-1.1
+TTS_VOICE=zh_female_vv_uranus_bigtts
 STT_API_ENDPOINT_URL=https://api.lingyaai.cn/v1/audio/transcriptions
 STT_API_KEY=sk-xxx
 STT_MODEL=whisper-1

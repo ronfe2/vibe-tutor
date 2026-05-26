@@ -13,7 +13,7 @@
       <div>
         <p class="eyebrow">Scenario Sprint · Mobile H5</p>
         <h1>10秒英语口语生存训练</h1>
-        <p class="subtitle">先听一遍微场景，再 3 秒准备、10 秒录音。只看目标、流畅度和一个升级点；不做完美答案 Diff。</p>
+        <p class="subtitle">先看场景设定，点击开始任务后揭晓 10 秒任务，再 3 秒准备、10 秒录音。</p>
       </div>
       <div class="status-pill" id="keyStatus">检查配置中…</div>
     </header>
@@ -47,7 +47,7 @@
 
         <div class="task-preview">
           <h3>开始前不会展示题目</h3>
-          <p>随机或 Unit 模式下，点击“开始本轮”后才会抽题并生成场景；生成后会先朗读题目，读完才开始 3 秒倒计时。</p>
+          <p>随机或 Unit 模式下，点击“开始本轮”后才会抽题并生成场景；先看场景设定，准备好后点击“开始任务”才揭晓任务并开始倒计时。</p>
           <div class="chips">
             <span class="chip">无 Reference</span>
             <span class="chip">无 Diff</span>
@@ -74,6 +74,7 @@
           <p id="sceneMission"></p>
         </div>
         <div class="pocket" id="pocketPhrases"></div>
+        <button class="primary-btn secondary" id="revealMissionBtn" type="button">开始任务</button>
       </section>
 
       <section class="card recorder-card hidden" id="recorderPanel">
@@ -139,6 +140,6 @@
     <div class="loading hidden" id="loading"><div class="spinner"></div><p id="loadingText">处理中…</p></div>
   </div>
 
-  <script src="/app.js?v=4"></script>
+  <script src="/app.js?v=5"></script>
 </body>
 </html>

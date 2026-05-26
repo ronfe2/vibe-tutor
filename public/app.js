@@ -30,6 +30,7 @@ const els = {
   sceneMission: $('sceneMission'),
   sceneModel: $('sceneModel'),
   pocketPhrases: $('pocketPhrases'),
+  revealMissionBtn: $('revealMissionBtn'),
   recorderPanel: $('recorderPanel'),
   timerRing: $('timerRing'),
   timerText: $('timerText'),
@@ -159,6 +160,11 @@ function renderScene(scene) {
         ${phrases.map((p, i) => `<div class="phrase"><span>Hint ${i + 1}</span>${escapeHtml(p)}</div>`).join('')}
       </details>`
     : '';
+  els.sceneMission.closest('.scene-block')?.classList.add('hidden');
+  els.pocketPhrases.classList.add('hidden');
+  els.revealMissionBtn.classList.remove('hidden');
+  els.revealMissionBtn.disabled = false;
+  els.revealMissionBtn.textContent = '开始任务';
   els.scenePanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -175,7 +181,7 @@ async function primeMic() {
     els.primeMicBtn.textContent = '麦克风已授权';
     els.primeMicBtn.disabled = true;
     els.startRoundBtn.disabled = false;
-    els.micHint.textContent = '准备好了。点击“开始本轮”后，会先生成场景并朗读题目，读完再倒计时 3 秒并自动录音。';
+    els.micHint.textContent = '准备好了。点击“开始本轮”后先生成场景设定；再点“开始任务”揭晓任务、倒计时 3 秒并自动录音。';
     showToast('麦克风已就绪');
   } catch (error) {
     showToast(error.message, 4200);
@@ -210,11 +216,20 @@ async function startRound() {
     if (data.warning) showToast(data.warning, 4200);
     renderScene(data.scene);
     setLoading(false);
-    await playSceneThenCountdown(data.scene);
+    showToast('先看场景设定；准备好后点击“开始任务”。', 3200);
   } catch (error) {
     setLoading(false);
     showToast(error.message, 4200);
   }
+}
+
+async function revealMissionAndStart() {
+  if (!state.currentScene || !state.recorder) return showToast('请先开始本轮并授权麦克风。');
+  els.sceneMission.closest('.scene-block')?.classList.remove('hidden');
+  els.pocketPhrases.classList.remove('hidden');
+  els.revealMissionBtn.disabled = true;
+  els.revealMissionBtn.textContent = '任务已开始';
+  await playSceneThenCountdown(state.currentScene, { textScope: 'mission' });
 }
 
 function hideAfterSetup() {
@@ -224,16 +239,23 @@ function hideAfterSetup() {
   els.feedbackPanel.classList.add('hidden');
   els.retryBtn.classList.add('hidden');
   els.stopBtn.classList.add('hidden');
+  els.revealMissionBtn.classList.add('hidden');
   clearSceneTts();
   if (state.audioBlob && els.audioPlayback.src) URL.revokeObjectURL(els.audioPlayback.src);
   state.audioBlob = null;
   els.transcriptHint.value = '';
 }
 
-function buildSceneTtsText(scene) {
+function buildSceneTtsText(scene, textScope = 'all') {
   const setup = String(scene?.setup || '').trim();
   const mission = String(scene?.mission || '').trim();
   const phrases = (scene?.pocketPhrases || []).slice(0, 2).filter(Boolean).join('。');
+  if (textScope === 'mission') {
+    return [
+      mission ? `你的十秒任务：${mission}` : '',
+      phrases ? `安全岛语块：${phrases}` : ''
+    ].filter(Boolean).join('。');
+  }
   return [
     setup ? `场景设定：${setup}` : '',
     mission ? `你的十秒任务：${mission}` : '',
@@ -284,7 +306,7 @@ function waitForAudioEnded(audio) {
   });
 }
 
-async function playSceneThenCountdown(scene) {
+async function playSceneThenCountdown(scene, { textScope = 'all' } = {}) {
   els.recorderPanel.classList.remove('hidden');
   els.stopBtn.classList.add('hidden');
   els.retryBtn.classList.add('hidden');
@@ -295,7 +317,7 @@ async function playSceneThenCountdown(scene) {
   try {
     setLoading(true, '生成题目朗读…');
     clearSceneTts();
-    const audioBlob = await fetchSceneTts(buildSceneTtsText(scene));
+    const audioBlob = await fetchSceneTts(buildSceneTtsText(scene, textScope));
     setLoading(false);
     state.sceneTtsUrl = URL.createObjectURL(audioBlob);
     state.sceneTtsAudio = new Audio(state.sceneTtsUrl);
@@ -587,6 +609,7 @@ els.taskSelect.addEventListener('change', savePrefs);
 els.difficultySelect.addEventListener('change', savePrefs);
 els.primeMicBtn.addEventListener('click', primeMic);
 els.startRoundBtn.addEventListener('click', startRound);
+els.revealMissionBtn.addEventListener('click', revealMissionAndStart);
 els.stopBtn.addEventListener('click', stopRecording);
 els.retryBtn.addEventListener('click', runCountdownThenRecord);
 els.evaluateBtn.addEventListener('click', evaluateAudio);
