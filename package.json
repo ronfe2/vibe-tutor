@@ -1,0 +1,16 @@
+{
+  "name": "vibe-tutor-speaking-h5",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mobile H5 demo for scenario-based English speaking reaction drills with OpenRouter audio evaluation.",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js",
+    "dev:https": "HTTPS=1 HOST=0.0.0.0 node server.js",
+    "check": "node --check server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

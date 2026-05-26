@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+.cert/
+node_modules/
+.vercel/
+.DS_Store
+*.pdf
+英语口语韵律分析.html
