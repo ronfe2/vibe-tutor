@@ -10,6 +10,7 @@
   "functions": {
     "api/evaluate.js": { "maxDuration": 60 },
     "api/scene.js": { "maxDuration": 30 },
-    "api/tts.js": { "maxDuration": 30 }
+    "api/tts.js": { "maxDuration": 30 },
+    "api/jd-sniper.js": { "maxDuration": 45 }
   }
 }
