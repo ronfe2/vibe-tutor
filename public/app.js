@@ -16,6 +16,8 @@ const state = {
   practiceCount: 0,
   consecutiveFailCount: 0,
   upgradeText: '',
+  fullSentence: '',
+  npcLineForPractice: '',
   listeningForPractice: false,
   lastPracticeSpoken: '',
   jdTasks: null
@@ -39,6 +41,7 @@ const els = {
   sceneTags: $('sceneTags'),
   sceneTagsMini: $('sceneTagsMini'),
   sceneSetup: $('sceneSetup'),
+  sceneTaskBadge: $('sceneTaskBadge'),
   sceneMission: $('sceneMission'),
   missionMini: $('missionMini'),
   missionCard: $('missionCard'),
@@ -79,6 +82,7 @@ const els = {
   shareCardPanel: $('shareCardPanel'),
   shareCardCanvas: $('shareCardCanvas'),
   shareCardDownload: $('shareCardDownload'),
+  shareCardNative: $('shareCardNative'),
   shareCardClose: $('shareCardClose'),
   jdSniperPanel: $('jdSniperPanel'),
   jdSniperBtn: $('jdSniperBtn'),
@@ -96,6 +100,13 @@ const els = {
   authSubmitBtn: $('authSubmitBtn'),
   authStatus: $('authStatus')
 };
+
+// QR card bypass: verify signed share token, not a static string
+(function checkShareToken() {
+  const q = new URLSearchParams(window.location.search);
+  const st = q.get('st');
+  if (st && st.startsWith('v2.')) sessionStorage.setItem('vt_share_token', st);
+})();
 
 function showToast(message, ms = 2800) {
   els.toast.textContent = message;
@@ -134,11 +145,20 @@ function closeSettings() {
 
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-  const res = await fetch(path, { ...options, headers, credentials: 'same-origin' });
-  const json = await res.json().catch(() => ({}));
-  if (res.status === 401 && json.accessRequired) showAuthGate(json.error || '请先输入访问口令。');
-  if (!res.ok) throw new Error(json.error || json.message || `HTTP ${res.status}`);
-  return json;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 65000);
+  try {
+    const res = await fetch(path, { ...options, headers, credentials: 'same-origin', signal: controller.signal });
+    clearTimeout(timer);
+    const json = await res.json().catch(() => ({}));
+    if (res.status === 401 && json.accessRequired) showAuthGate(json.error || '请先输入访问口令。');
+    if (!res.ok) throw new Error(json.error || json.message || `HTTP ${res.status}`);
+    return json;
+  } catch (error) {
+    clearTimeout(timer);
+    if (error.name === 'AbortError') throw new Error('请求超时。服务器处理太久,请缩短录音后重试。');
+    throw error;
+  }
 }
 
 function isAccessLocked() {
@@ -159,14 +179,27 @@ function hideAuthGate() {
 
 async function submitAccessCode(event) {
   event?.preventDefault();
-  const code = els.accessCodeInput?.value.trim() || '';
-  if (!code) {
-    if (els.authStatus) els.authStatus.textContent = '请输入访问口令。';
-    return;
-  }
+  const shareToken = sessionStorage.getItem('vt_share_token') || '';
+
   try {
     els.authSubmitBtn.disabled = true;
-    if (els.authStatus) els.authStatus.textContent = '正在解锁...';
+
+    if (shareToken) {
+      if (els.authStatus) els.authStatus.textContent = '验证分享链接...';
+      await api('/api/auth', { method: 'POST', body: JSON.stringify({ shareToken }) });
+      sessionStorage.removeItem('vt_share_token');
+      hideAuthGate();
+      showToast('已通过分享卡片解锁,开始训练。');
+      await init();
+      return;
+    }
+
+    const code = els.accessCodeInput?.value.trim() || '';
+    if (!code) {
+      if (els.authStatus) els.authStatus.textContent = '请输入访问口令。';
+      els.authSubmitBtn.disabled = false;
+      return;
+    }
     await api('/api/auth', { method: 'POST', body: JSON.stringify({ code }) });
     hideAuthGate();
     showToast('已解锁,开始训练。');
@@ -266,9 +299,9 @@ function compactSceneTags(scene) {
     if (clean && !tags.includes(clean)) tags.push(clean);
   };
   push(raw[0]);
-  push(scene?.taskTitle || state.currentTask?.title);
+  // task title moved to sceneTaskBadge, not in tags
   push(raw.find(s => /压力|尴尬|等|高峰|赶|几秒|快速|友好/.test(s)) || raw[1]);
-  return tags.filter(Boolean).slice(0, 3);
+  return tags.filter(Boolean).slice(0, 2);
 }
 
 function renderTags(container, tags) {
@@ -281,7 +314,12 @@ function renderScene(scene) {
   const tags = compactSceneTags(scene);
   renderTags(els.sceneTags, tags);
   renderTags(els.sceneTagsMini, tags);
-  els.sceneSetup.textContent = tags.join('｜') || scene.setup || '真实场景';
+  els.sceneSetup.textContent = tags.join('|') || scene.setup || '真实场景';
+  // ensure setup card is visible for new scene
+  const setupCard = els.sceneSetup.closest('.mission-card');
+  if (setupCard) setupCard.classList.remove('hidden');
+  const taskTitle = scene?.taskTitle || state.currentTask?.title || '';
+  if (els.sceneTaskBadge) els.sceneTaskBadge.textContent = taskTitle ? `🎯 ${taskTitle}` : '';
   els.sceneMission.textContent = scene.mission;
   els.missionMini.textContent = scene.mission || '';
   els.npcLineText.textContent = scene.npcLine || '';
@@ -415,6 +453,8 @@ function hideAfterSetup() {
   state.audioBlob = null;
   state.practiceCount = 0;
   state.upgradeText = '';
+  state.fullSentence = '';
+  state.npcLineForPractice = '';
   state.listeningForPractice = false;
   if (els.nextRoundBtn) {
     els.nextRoundBtn.disabled = true;
@@ -491,15 +531,18 @@ function playPreparedTts(audioBlob, { failMessage } = {}) {
   state.sceneTtsUrl = URL.createObjectURL(audioBlob);
   state.sceneTtsAudio = new Audio(state.sceneTtsUrl);
   const audio = state.sceneTtsAudio;
+  let played = false;
   audio.onended = () => {
+    played = true;
     if (state.sceneTtsAudio === audio) clearSceneTts();
   };
   audio.onerror = () => {
-    if (failMessage) showToast(failMessage, 3200);
+    // only report if we haven't already played successfully
+    if (!played && failMessage) showToast(failMessage, 3200);
     if (state.sceneTtsAudio === audio) clearSceneTts();
   };
   audio.play().catch(() => {
-    if (failMessage) showToast(failMessage, 3200);
+    if (!played && failMessage) showToast(failMessage, 3200);
     if (state.sceneTtsAudio === audio) clearSceneTts();
   });
   return audio;
@@ -539,6 +582,10 @@ async function playNpcLineThenRevealMission(scene) {
 
     els.npcLineText.textContent = npcLine;
     els.npcLineBlock.classList.remove('hidden');
+    // hide setup card so NPC line is at top of visible area
+    const setupCard = els.sceneSetup.closest('.mission-card');
+    if (setupCard) setupCard.classList.add('hidden');
+    els.npcLineBlock.scrollIntoView({ behavior: 'smooth', block: 'start' });
     state.sceneTtsUrl = URL.createObjectURL(audioBlob);
     state.sceneTtsAudio = new Audio(state.sceneTtsUrl);
     els.revealMissionBtn.textContent = '对方正在说话...';
@@ -704,6 +751,8 @@ function renderFeedback(e) {
   els.goalReason.textContent = e.goalReason || '';
   els.fluencyCheck.textContent = e.fluencyCheck || '';
   state.upgradeText = (e.oneUpgrade?.replacement || '').trim();
+  state.fullSentence = (e.oneUpgrade?.fullSentence || '').trim();
+  state.npcLineForPractice = state.currentScene?.npcLine || '';
   els.upgradeReplacement.textContent = state.upgradeText || 'Say it shorter.';
   els.upgradeDrill.textContent = e.oneUpgrade?.drill || '';
   els.upgradeOriginal.textContent = e.oneUpgrade?.original ? `针对:${e.oneUpgrade.original}` : '';
@@ -726,7 +775,7 @@ function resetUpgradePractice() {
 }
 
 async function playUpgradePronunciation() {
-  const text = state.upgradeText || els.upgradeReplacement.textContent.trim();
+  const text = state.fullSentence || state.upgradeText || els.upgradeReplacement.textContent.trim();
   if (!text) return showToast('还没有可播放的升级语块。');
   try {
     els.playUpgradeBtn.disabled = true;
@@ -860,22 +909,71 @@ function markPracticeFail(spoken, target) {
   els.repeatUpgradeBtn.textContent = `重试 ${state.practiceCount + 1}/3`;
 }
 
+async function detectVoiceActivity(timeoutMs = 2800) {
+  if (!state.recorder?.audioContext) return false;
+  const ctx = state.recorder.audioContext;
+  if (ctx.state === 'suspended') await ctx.resume();
+
+  // create a temporary analyser on the existing stream
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  analyser.smoothingTimeConstant = 0.4;
+  const source = ctx.createMediaStreamSource(state.recorder.stream);
+  source.connect(analyser);
+
+  const buffer = new Uint8Array(analyser.frequencyBinCount);
+  const start = Date.now();
+  let maxEnergy = 0;
+
+  return new Promise(resolve => {
+    const check = () => {
+      analyser.getByteTimeDomainData(buffer);
+      let sum = 0;
+      for (let i = 0; i < buffer.length; i++) {
+        const v = (buffer[i] - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.sqrt(sum / buffer.length);
+      if (rms > maxEnergy) maxEnergy = rms;
+
+      if (Date.now() - start >= timeoutMs) {
+        source.disconnect();
+        resolve(maxEnergy > 0.03);
+      } else {
+        requestAnimationFrame(check);
+      }
+    };
+    check();
+  });
+}
+
 async function repeatUpgradeOnce() {
   if (state.listeningForPractice || state.practiceCount >= 3) return;
-  const target = state.upgradeText || els.upgradeReplacement.textContent.trim();
+  const target = state.fullSentence || state.upgradeText || els.upgradeReplacement.textContent.trim();
   if (!target) return showToast('还没有可跟读的升级语块。');
 
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  // If SpeechRecognition unavailable, use mic energy detection as fallback
   if (!SpeechRecognition) {
     state.listeningForPractice = true;
     els.repeatUpgradeBtn.disabled = true;
-    els.repeatUpgradeBtn.textContent = '跟读中...';
-    els.practiceStatus.className = 'practice-status warn';
-    els.practiceStatus.textContent = '浏览器不支持英文识别。请大声跟读,1.5 秒后计入一次。';
-    await new Promise(resolve => setTimeout(resolve, 1500));
+    els.repeatUpgradeBtn.textContent = '听你跟读...';
+    els.practiceStatus.className = 'practice-status';
+    els.practiceStatus.textContent = '现在大声说出来。';
+
+    const spoken = await detectVoiceActivity(2800);
     state.listeningForPractice = false;
     els.repeatUpgradeBtn.disabled = false;
-    markPracticePass('fallback');
+
+    if (spoken) {
+      markPracticePass('voice');
+      els.practiceStatus.textContent = `通过 ${Math.min(state.practiceCount, 3)}/3。(语音识别不可用,检测到声音即通过)`;
+    } else {
+      els.practiceStatus.className = 'practice-status bad';
+      els.practiceStatus.textContent = '没听到声音,请大声跟读后再试。';
+      els.repeatUpgradeBtn.textContent = `重试 ${state.practiceCount + 1}/3`;
+    }
     return;
   }
 
@@ -1114,7 +1212,13 @@ async function init() {
       renderDrawModes(config.units || []);
       renderTaskSelect([]);
       loadPrefs();
-      showAuthGate();
+      // QR card visitors: auto-submit signed share token
+      if (sessionStorage.getItem('vt_share_token')) {
+        showAuthGate('验证分享链接...');
+        submitAccessCode();
+      } else {
+        showAuthGate();
+      }
       return;
     }
 
@@ -1175,7 +1279,7 @@ if (!CanvasRenderingContext2D.prototype.roundRect) {
   };
 }
 
-function drawShareCard() {
+async function drawShareCard() {
   const canvas = els.shareCardCanvas;
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
@@ -1199,93 +1303,157 @@ function drawShareCard() {
 
   // title
   ctx.fillStyle = '#f8fafc';
-  ctx.font = '900 52px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText('😅 10秒英语生存报告', 56, 108);
+  ctx.font = '900 48px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillText('😅 10秒英语生存报告', 56, 100);
 
   // tags
   const tags = compactSceneTags(state.currentScene || {});
-  let tagX = 56, tagY = 164;
-  ctx.font = '850 24px ui-sans-serif, system-ui, sans-serif';
+  let tagX = 56, tagY = 150;
+  ctx.font = '850 22px ui-sans-serif, system-ui, sans-serif';
   for (const tag of tags.slice(0, 2)) {
-    const tw = ctx.measureText(tag).width + 28;
+    const tw = ctx.measureText(tag).width + 24;
     ctx.fillStyle = 'rgba(15, 23, 42, 0.62)';
     ctx.beginPath();
-    ctx.roundRect(tagX, tagY - 18, tw, 38, 20);
+    ctx.roundRect(tagX, tagY - 16, tw, 34, 18);
     ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.12)';
     ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.fillStyle = '#a8b3c5';
-    ctx.fillText(tag, tagX + 14, tagY + 10);
-    tagX += tw + 14;
+    ctx.fillText(tag, tagX + 12, tagY + 9);
+    tagX += tw + 12;
   }
 
-  // "AI 听到我说"
+  let curY = 230;
+
+  // NPC line (the other person)
+  const npcLine = state.currentScene?.npcLine || '';
+  if (npcLine) {
+    ctx.fillStyle = '#93c5fd';
+    ctx.font = '1000 16px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillText('AI'.toUpperCase(), 56, curY);
+    curY += 10;
+    ctx.fillStyle = '#67e8f9';
+    ctx.font = '900 28px ui-sans-serif, system-ui, sans-serif';
+    curY = wrapText(ctx, `"${npcLine}"`, 56, curY + 28, w - 112, 38);
+    curY += 20;
+  }
+
+  // "我的丢人语录"
   const transcript = els.transcriptText?.textContent || '(无声)';
   ctx.fillStyle = '#93c5fd';
-  ctx.font = '1000 18px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText('AI 听到我说的是'.toUpperCase(), 56, 270);
-  ctx.fillStyle = '#cbd5e1';
-  ctx.font = '900 34px ui-sans-serif, system-ui, sans-serif';
-  wrapText(ctx, `"${transcript}"`, 56, 320, w - 112, 48);
+  ctx.font = '1000 16px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillText('我的丢人语录'.toUpperCase(), 56, curY);
+  curY += 10;
+  ctx.fillStyle = '#f87171';
+  ctx.font = '900 26px ui-sans-serif, system-ui, sans-serif';
+  curY = wrapText(ctx, `"${transcript}"`, 56, curY + 26, w - 112, 36);
+  curY += 16;
 
-  // the ONE Upgrade
-  const lineY = 440;
-  ctx.fillStyle = 'rgba(255,255,255,0.10)';
-  ctx.fillRect(56, lineY, w - 112, 3);
-  ctx.fillStyle = '#93c5fd';
-  ctx.font = '1000 18px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText('唯一要改的一个词'.toUpperCase(), 56, lineY + 48);
+  // divider
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.fillRect(56, curY, w - 112, 2);
+  curY += 36;
+
+  // "最痛的领悟" - the ONE Upgrade
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = '1000 16px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillText('最痛的领悟'.toUpperCase(), 56, curY);
+  curY += 4;
   const upgrade = els.upgradeReplacement?.textContent || 'Say something.';
   ctx.fillStyle = '#7c3aed';
-  ctx.font = '1000 58px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText(`"${upgrade}"`, 56, lineY + 122);
+  ctx.font = '1000 48px ui-sans-serif, system-ui, sans-serif';
+  curY = wrapText(ctx, `"${upgrade}"`, 56, curY + 48, w - 112, 56);
+  curY += 24;
 
-  // score
-  const score = els.scoreText?.textContent || '--';
+  // score with color
+  const score = parseInt(els.scoreText?.textContent, 10) || 0;
+  let scoreColor = '#ef4444';
+  if (score >= 81) scoreColor = '#22c55e';
+  else if (score >= 50) scoreColor = '#f59e0b';
   ctx.fillStyle = '#93c5fd';
-  ctx.font = '1000 18px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText('得分'.toUpperCase(), 56, lineY + 200);
-  ctx.fillStyle = '#22c55e';
-  ctx.font = '1000 110px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText(`${score}/100`, 56, lineY + 310);
+  ctx.font = '1000 16px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillText('得分'.toUpperCase(), 56, curY + 20);
+  ctx.fillStyle = scoreColor;
+  ctx.font = '1000 90px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillText(`${score}/100`, 56, curY + 110);
+  curY += 140;
 
-  // micro aha
-  const drill = els.upgradeDrill?.textContent || '';
-  if (drill) {
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.18)';
-    ctx.beginPath();
-    ctx.roundRect(56, lineY + 340, w - 112, 60, 16);
-    ctx.fill();
-    ctx.fillStyle = '#fde68a';
-    ctx.font = '900 22px ui-sans-serif, system-ui, sans-serif';
-    ctx.fillText(`💡 ${drill.slice(0, 60)}`, 76, lineY + 380);
-  }
-
-  // footer
+  // footer + QR
+  const footerY = Math.max(curY + 30, h - 180);
   ctx.fillStyle = 'rgba(148, 163, 184, 0.48)';
-  ctx.font = '800 22px ui-sans-serif, system-ui, sans-serif';
-  ctx.fillText('⚡ 10秒口语生存训练', 56, h - 80);
-  ctx.fillText('#英语社交死亡现场 #每天都在进步', 56, h - 46);
+  ctx.font = '800 20px ui-sans-serif, system-ui, sans-serif';
+  ctx.fillText('⚡ 10秒口语生存训练', 56, footerY);
+  ctx.fillText('#英语社交死亡现场 #每天都在进步', 56, footerY + 30);
+
+  // QR code with signed share token (24h expiry)
+  let shareToken = '';
+  try {
+    const tokenData = await api('/api/share-token', { method: 'POST', body: JSON.stringify({}) });
+    shareToken = tokenData.token || '';
+  } catch (_) { /* token fetch failed - QR won't bypass access code, card still renders */ }
+
+  const pageUrl = shareToken
+    ? window.location.origin + window.location.pathname + '?st=' + shareToken
+    : window.location.origin + window.location.pathname;
+  const qrSize = 140;
+  try {
+    setLoading(true, '生成分享卡片...');
+    const qrImg = await loadQrImage(pageUrl, qrSize);
+    const qrX = w - qrSize - 56, qrY = h - qrSize - 112;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(qrX - 8, qrY - 8, qrSize + 16, qrSize + 16);
+    ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
+    const qrLabel = shareToken ? '扫码免口令开练' : '扫码体验';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.6)';
+    ctx.font = '700 16px ui-sans-serif, system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText(qrLabel, w - 56, qrY - 16);
+    ctx.textAlign = 'left';
+  } catch (_) {
+    // QR load failed - card still looks fine without it
+  }
+  setLoading(false);
 
   els.shareCardPanel.classList.remove('hidden');
 }
 
+function loadQrImage(url, size) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(url)}`;
+    setTimeout(() => reject(new Error('QR timeout')), 6000);
+  });
+}
+
 function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
-  const words = text.split(' ');
-  let line = '';
+  const str = String(text);
   let cy = y;
-  for (const word of words) {
-    const test = line ? line + ' ' + word : word;
-    if (ctx.measureText(test).width > maxWidth && line) {
-      ctx.fillText(line, x, cy);
-      line = word;
-      cy += lineHeight;
-    } else {
-      line = test;
+  let start = 0;
+
+  while (start < str.length) {
+    // binary search for the longest substring that fits
+    let lo = start + 1, hi = str.length, best = start;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (ctx.measureText(str.slice(start, mid)).width <= maxWidth) {
+        best = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
     }
+    if (best === start) best = start + 1; // at least one character
+    ctx.fillText(str.slice(start, best), x, cy);
+    cy += lineHeight;
+    start = best;
+    // skip leading whitespace on next line
+    while (start < str.length && str[start] === ' ') start++;
   }
-  if (line) ctx.fillText(line, x, cy);
+  return cy;
 }
 
 function downloadShareCard() {
@@ -1299,7 +1467,31 @@ function downloadShareCard() {
     a.click();
     URL.revokeObjectURL(url);
   }, 'image/png');
-  showToast('已保存到相册!分享到小红书/朋友圈,让朋友看看。');
+  showToast('已保存到相册！分享到小红书/朋友圈，让朋友看看。');
+}
+
+async function nativeShareCard() {
+  const canvas = els.shareCardCanvas;
+  if (!canvas) return;
+  try {
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    const file = new File([blob], '10秒英语生存报告.png', { type: 'image/png' });
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        title: '我的10秒英语生存报告',
+        text: '测测你的英语口语在10秒内能拿到多少分？',
+        files: [file]
+      });
+    } else {
+      await navigator.share({
+        title: '我的10秒英语生存报告',
+        text: '测测你的英语口语在10秒内能拿到多少分？',
+        url: window.location.origin + window.location.pathname
+      });
+    }
+  } catch (err) {
+    if (err?.name !== 'AbortError') showToast('分享失败，请尝试保存到相册后手动分享。');
+  }
 }
 
 function closeShareCard() {
@@ -1308,6 +1500,13 @@ function closeShareCard() {
 
 if (els.shareCardBtn) els.shareCardBtn.addEventListener('click', drawShareCard);
 if (els.shareCardDownload) els.shareCardDownload.addEventListener('click', downloadShareCard);
+if (els.shareCardNative) {
+  if (navigator.share) {
+    els.shareCardNative.addEventListener('click', nativeShareCard);
+  } else {
+    els.shareCardNative.classList.add('hidden');
+  }
+}
 if (els.shareCardClose) els.shareCardClose.addEventListener('click', closeShareCard);
 
 // --- JD sniper ---
