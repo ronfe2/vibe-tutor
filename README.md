@@ -13,6 +13,7 @@
   - 只从某个 Unit 抽题，例如 Unit 4。
 - 用户上次选择的随机模式、Unit 范围、难度会自动记住。
 - 页面不再暴露 Key 或 Model 配置入口；全部走服务端环境变量。
+- 线上可用一个共享访问口令做最轻量用户机制，避免爬虫或陌生人直接消耗模型额度。
 
 ## 设计原则
 
@@ -141,7 +142,9 @@ npm start
 ```text
 api/config.js
 api/tasks.js
+api/auth.js
 api/scene.js
+api/tts.js
 api/evaluate.js
 vercel.json
 ```
@@ -151,6 +154,15 @@ vercel.json
 ```text
 OPENROUTER_API_KEY=sk-or-xxx
 ```
+
+强烈建议线上同时设置访问口令：
+
+```text
+APP_ACCESS_CODE=换成只发给受邀用户的口令
+APP_AUTH_SECRET=换成一串随机长密钥
+```
+
+设置 `APP_ACCESS_CODE` 后，用户首次进入会看到口令页；只有解锁后的浏览器才可以调用会消耗额度的 `/api/scene`、`/api/tts`、`/api/evaluate`。登录态默认 7 天，可用 `ACCESS_TOKEN_TTL_SECONDS` 调整。
 
 可选：
 

@@ -1,4 +1,12 @@
 {
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow, noarchive" }
+      ]
+    }
+  ],
   "functions": {
     "api/evaluate.js": { "maxDuration": 60 },
     "api/scene.js": { "maxDuration": 30 },

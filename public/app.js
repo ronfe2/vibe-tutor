@@ -70,7 +70,12 @@ const els = {
   nextRoundBtn: $('nextRoundBtn'),
   toast: $('toast'),
   loading: $('loading'),
-  loadingText: $('loadingText')
+  loadingText: $('loadingText'),
+  authGate: $('authGate'),
+  authForm: $('authForm'),
+  accessCodeInput: $('accessCodeInput'),
+  authSubmitBtn: $('authSubmitBtn'),
+  authStatus: $('authStatus')
 };
 
 function showToast(message, ms = 2800) {
@@ -110,15 +115,58 @@ function closeSettings() {
 
 async function api(path, options = {}) {
   const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(path, { ...options, headers, credentials: 'same-origin' });
   const json = await res.json().catch(() => ({}));
+  if (res.status === 401 && json.accessRequired) showAuthGate(json.error || '请先输入访问口令。');
   if (!res.ok) throw new Error(json.error || json.message || `HTTP ${res.status}`);
   return json;
 }
 
+function isAccessLocked() {
+  return Boolean(state.config?.accessRequired && !state.config?.authenticated);
+}
+
+function showAuthGate(message = '') {
+  els.authGate?.classList.remove('hidden');
+  if (els.authStatus) els.authStatus.textContent = message;
+  setTimeout(() => els.accessCodeInput?.focus(), 40);
+}
+
+function hideAuthGate() {
+  els.authGate?.classList.add('hidden');
+  if (els.authStatus) els.authStatus.textContent = '';
+  if (els.accessCodeInput) els.accessCodeInput.value = '';
+}
+
+async function submitAccessCode(event) {
+  event?.preventDefault();
+  const code = els.accessCodeInput?.value.trim() || '';
+  if (!code) {
+    if (els.authStatus) els.authStatus.textContent = '请输入访问口令。';
+    return;
+  }
+  try {
+    els.authSubmitBtn.disabled = true;
+    if (els.authStatus) els.authStatus.textContent = '正在解锁…';
+    await api('/api/auth', { method: 'POST', body: JSON.stringify({ code }) });
+    hideAuthGate();
+    showToast('已解锁，开始训练。');
+    await init();
+  } catch (error) {
+    if (els.authStatus) els.authStatus.textContent = error.message;
+  } finally {
+    els.authSubmitBtn.disabled = false;
+  }
+}
+
 function renderKeyStatus() {
+  if (isAccessLocked()) {
+    els.keyStatus.textContent = '需要访问口令';
+    els.keyStatus.className = 'status-pill warn';
+    return;
+  }
   if (state.config?.hasServerKey) {
-    els.keyStatus.textContent = 'AI 已连接';
+    els.keyStatus.textContent = state.config?.accessRequired ? '已解锁 · AI 已连接' : 'AI 已连接';
     els.keyStatus.className = 'status-pill ok';
   } else {
     els.keyStatus.textContent = '未配置 AI：本地回退';
@@ -254,6 +302,10 @@ async function primeMic() {
 }
 
 async function startEntryFlow() {
+  if (isAccessLocked()) {
+    showAuthGate('请输入访问口令后再使用 AI 训练。');
+    return;
+  }
   els.primeMicBtn.disabled = true;
   try {
     if (!state.recorder) {
@@ -377,10 +429,12 @@ async function fetchSceneTts(text) {
   const res = await fetch('/api/tts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text })
+    body: JSON.stringify({ text }),
+    credentials: 'same-origin'
   });
   if (!res.ok) {
     const json = await res.json().catch(() => ({}));
+    if (res.status === 401 && json.accessRequired) showAuthGate(json.error || '请先输入访问口令。');
     throw new Error(json.error || json.message || `TTS HTTP ${res.status}`);
   }
   const blob = await res.blob();
@@ -896,10 +950,24 @@ function writeString(view, offset, string) {
 async function init() {
   try {
     showStage('setup');
-    const [config, tasksData] = await Promise.all([api('/api/config'), api('/api/tasks')]);
+    const config = await api('/api/config');
     state.config = config;
-    state.tasks = tasksData.tasks || [];
     renderKeyStatus();
+    if (isAccessLocked()) {
+      els.primeMicBtn.disabled = true;
+      els.primeMicBtn.innerHTML = '<span>输入口令</span><small>受邀用户可用。</small>';
+      renderDrawModes(config.units || []);
+      renderTaskSelect([]);
+      loadPrefs();
+      showAuthGate();
+      return;
+    }
+
+    hideAuthGate();
+    els.primeMicBtn.disabled = false;
+    els.primeMicBtn.innerHTML = '<span>抽取生存场景</span><small>点下去，就开始。</small>';
+    const tasksData = await api('/api/tasks');
+    state.tasks = tasksData.tasks || [];
     renderDrawModes(config.units || tasksData.units || []);
     renderTaskSelect(state.tasks);
     loadPrefs();
@@ -915,6 +983,7 @@ els.taskSelect.addEventListener('change', savePrefs);
 els.difficultySelect.addEventListener('change', savePrefs);
 els.settingsBtn?.addEventListener('click', openSettings);
 els.closeSettingsBtn?.addEventListener('click', closeSettings);
+els.authForm?.addEventListener('submit', submitAccessCode);
 els.settingsPanel?.addEventListener('click', (event) => {
   if (event.target === els.settingsPanel) closeSettings();
 });
