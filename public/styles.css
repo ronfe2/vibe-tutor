@@ -216,6 +216,28 @@ button { -webkit-tap-highlight-color: transparent; }
   line-height: 0.98;
   letter-spacing: -0.075em;
 }
+
+/* --- countdown overlay on scene panel --- */
+.countdown-overlay {
+  margin-top: 20px;
+  text-align: center;
+  animation: panelIn 180ms ease-out;
+}
+.countdown-number {
+  font-size: clamp(80px, 22vw, 140px);
+  font-weight: 1000;
+  letter-spacing: -0.08em;
+  background: linear-gradient(135deg, #7c3aed, #06b6d4);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+.countdown-caption {
+  margin: 8px 0 0;
+  color: #a8b3c5;
+  font-size: 18px;
+  font-weight: 850;
+}
 .npc-line {
   padding: 18px;
   color: #e0f2fe;
@@ -634,6 +656,81 @@ button { -webkit-tap-highlight-color: transparent; }
   box-shadow: var(--shadow);
 }
 .hidden { display: none !important; }
+
+/* --- share card --- */
+.share-report-btn {
+  width: 100%;
+  margin-top: 16px;
+  color: #fde68a;
+  border-color: rgba(245, 158, 11, 0.34);
+}
+.share-report-btn:hover { background: rgba(245, 158, 11, 0.16); }
+
+.share-card-overlay {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: max(14px, env(safe-area-inset-top)) 10px max(14px, env(safe-area-inset-bottom));
+  background: rgba(2, 6, 23, 0.88);
+  backdrop-filter: blur(20px);
+  overflow-y: auto;
+}
+.share-card-box {
+  width: min(100%, 820px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.share-card-box canvas {
+  width: 100%;
+  max-width: 800px;
+  border-radius: 28px;
+  box-shadow: var(--shadow);
+}
+.share-card-box .primary-btn {
+  width: min(100%, 400px);
+}
+.share-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: min(100%, 800px);
+  padding: 0 6px;
+}
+.share-card-head strong {
+  font-size: 20px;
+  font-weight: 1000;
+}
+.share-card-tip {
+  color: #a8b3c5;
+  font-size: 14px;
+  font-weight: 750;
+  text-align: center;
+}
+
+/* --- JD sniper --- */
+.jd-sniper-overlay {
+  position: fixed;
+  z-index: 90;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: max(58px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom));
+  background: rgba(2, 6, 23, 0.78);
+  backdrop-filter: blur(12px);
+  overflow-y: auto;
+}
+.jd-sniper-card {
+  width: min(100%, 560px);
+  padding: 22px;
+  border: 1px solid var(--line);
+  border-radius: 32px;
+  background: linear-gradient(180deg, var(--panel-strong), var(--panel));
+  box-shadow: var(--shadow);
+}
 
 @media (min-width: 560px) {
   .practice-actions { grid-template-columns: 1fr 1fr; }
